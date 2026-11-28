@@ -294,6 +294,10 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
                 }
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
             // Warn but proceed with creation
@@ -308,7 +312,8 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
     /// <summary>
     /// Attempts to compute desired positions for requested sheets and adds index update requests
     /// to <paramref name="batchUpdateSpreadsheetRequest"/> so created sheets are placed in the
-    /// expected order. Non-fatal: any failure is logged and creation proceeds without ordering.
+    /// expected order. Non-fatal: any failure is logged and creation proceeds without ordering -
+    /// except caller cancellation, which is rethrown.
     /// </summary>
     private async Task TryApplyInsertionOrderingAsync(BatchUpdateSpreadsheetRequest batchUpdateSpreadsheetRequest, List<string> sheets, Dictionary<string, int>? existingIndexMap, Spreadsheet? spreadsheetInfo, CancellationToken cancellationToken = default)
     {
@@ -320,6 +325,10 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
             var targetIndexMap = ComputeTargetIndexMap(sheets, existingIndexMap, currentInfo);
 
             ApplyTargetIndices(batchUpdateSpreadsheetRequest, targetIndexMap);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -333,6 +342,10 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
         try
         {
             return await _googleSheetService.GetSheetInfo(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
@@ -494,6 +507,10 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
             {
                 await ExecuteSplitDeleteAsync(existingSheetsToDelete, protectedSheets, tempSheetName, entity, cancellationToken);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -934,6 +951,10 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
             createdReturn.Messages.Add(info);
             return (createdReturn, spreadsheetInfo);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while restoring missing sheets");
@@ -1266,6 +1287,16 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
     }
 
     /// <summary>
+    /// <see cref="ISheetManager{TEntity}"/>'s Google-type-free form of the overload above: always
+    /// fetches its own metadata. Exists for the same arity reason as
+    /// <see cref="CreateSheets(List{string}, CancellationToken)"/>.
+    /// </summary>
+    public async Task RefreshHeaderFormulasAsync(IEnumerable<string> sheetNames, CancellationToken cancellationToken)
+    {
+        await RefreshHeaderFormulasAsync(sheetNames, null, cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the same <see cref="Request"/>s <see cref="RefreshHeaderFormulasAsync"/> would send on
     /// its own, without sending them - so a caller that's already assembling a
     /// <see cref="BatchUpdateSpreadsheetRequest"/> (<see cref="CreateSheets"/>,
@@ -1349,7 +1380,7 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
     /// after self-healing a missing sheet, auto-healing missing columns, and explicit sheet
     /// creation; also safe to call directly (e.g. after manually fixing a sheet) as the general
     /// replacement for reapplying every dependent sheet by hand. Zero-cost no-op for sheets with no
-    /// dependents. See <see cref="RefreshHeaderFormulasAsync"/> for the optional
+    /// dependents. See <see cref="RefreshHeaderFormulasAsync(IEnumerable{string}, Spreadsheet?, CancellationToken)"/> for the optional
     /// <paramref name="spreadsheetInfo"/> reuse parameter.
     /// </summary>
     public async Task RefreshDependentSheetsAsync(IEnumerable<string> changedSheetNames, Spreadsheet? spreadsheetInfo = null, CancellationToken cancellationToken = default)
@@ -1362,6 +1393,16 @@ public abstract class SheetManagerBase<TEntity> : SheetManagerBase
         }
 
         await _googleSheetService.BatchUpdateSpreadsheet(new BatchUpdateSpreadsheetRequest { Requests = requests }, cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="ISheetManager{TEntity}"/>'s Google-type-free form of the overload above: always
+    /// fetches its own metadata. Exists for the same arity reason as
+    /// <see cref="CreateSheets(List{string}, CancellationToken)"/>.
+    /// </summary>
+    public async Task RefreshDependentSheetsAsync(IEnumerable<string> changedSheetNames, CancellationToken cancellationToken)
+    {
+        await RefreshDependentSheetsAsync(changedSheetNames, null, cancellationToken);
     }
 
     /// <summary>
